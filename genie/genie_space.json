@@ -1,0 +1,359 @@
+{
+  "version": 2,
+  "config": {
+    "sample_questions": [
+      {
+        "id": "10000000000000000000000000000001",
+        "question": [
+          "Qual e o gasto total em dolares por provedor e a participacao percentual de cada um?"
+        ]
+      },
+      {
+        "id": "10000000000000000000000000000002",
+        "question": [
+          "Qual modelo tem o menor custo por resposta bem avaliada (feedback positivo)?"
+        ]
+      },
+      {
+        "id": "10000000000000000000000000000003",
+        "question": [
+          "Qual e a latencia media e P95 por modelo considerando apenas chamadas bem-sucedidas?"
+        ]
+      },
+      {
+        "id": "10000000000000000000000000000004",
+        "question": [
+          "Quais sao as 5 aplicacoes mais caras no ambiente de producao (prod)?"
+        ]
+      }
+    ]
+  },
+  "data_sources": {
+    "tables": [
+      {
+        "identifier": "workspace.llm_finops_gold.dim_date",
+        "description": [
+          "Calendario dimensional das requisicoes LLM (chave date_key no formato YYYYMMDD)."
+        ],
+        "column_configs": [
+          {
+            "column_name": "full_date",
+            "description": [
+              "Data da requisicao."
+            ],
+            "synonyms": [
+              "data",
+              "dia"
+            ]
+          },
+          {
+            "column_name": "is_weekend",
+            "description": [
+              "Indica se a data e final de semana (true) ou dia util (false)."
+            ],
+            "synonyms": [
+              "fim de semana",
+              "final de semana",
+              "dia util"
+            ]
+          }
+        ]
+      },
+      {
+        "identifier": "workspace.llm_finops_gold.dim_models",
+        "description": [
+          "Catalogo de modelos LLM com provedor, tier e precos por 1 milhao de tokens."
+        ],
+        "column_configs": [
+          {
+            "column_name": "model_name",
+            "description": [
+              "Nome amigavel do modelo LLM."
+            ],
+            "synonyms": [
+              "modelo",
+              "llm"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "provider",
+            "description": [
+              "Provedor do modelo LLM (Google, OpenAI, Anthropic)."
+            ],
+            "synonyms": [
+              "fornecedor",
+              "vendor"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "tier",
+            "description": [
+              "Categoria do modelo (flagship, fast, reasoning)."
+            ],
+            "synonyms": [
+              "categoria",
+              "camada"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          }
+        ]
+      },
+      {
+        "identifier": "workspace.llm_finops_gold.dim_teams",
+        "description": [
+          "Times internos consumidores de LLMs, departamentos e orcamento mensal em USD."
+        ],
+        "column_configs": [
+          {
+            "column_name": "department",
+            "description": [
+              "Departamento organizacional do time."
+            ],
+            "synonyms": [
+              "area",
+              "diretoria"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "monthly_budget_usd",
+            "description": [
+              "Orcamento mensal alocado ao time em dolares americanos (USD)."
+            ],
+            "synonyms": [
+              "orcamento",
+              "budget",
+              "verba mensal"
+            ]
+          },
+          {
+            "column_name": "team_name",
+            "description": [
+              "Nome do time consumidor de LLM."
+            ],
+            "synonyms": [
+              "time",
+              "equipe",
+              "squad"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          }
+        ]
+      },
+      {
+        "identifier": "workspace.llm_finops_gold.fct_llm_requests",
+        "description": [
+          "Tabela fato granular (uma linha por requisicao LLM valida e deduplicada). Usar para analises por application_name, environment, status (error vs timeout), input_tokens/output_tokens/cached_tokens/reasoning_tokens e percentis exatos de latencia (p50, p95)."
+        ],
+        "column_configs": [
+          {
+            "column_name": "application_name",
+            "description": [
+              "Nome da aplicacao ou servico que originou a chamada LLM."
+            ],
+            "synonyms": [
+              "aplicacao",
+              "app",
+              "servico"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "cost_usd",
+            "description": [
+              "Custo efetivo da chamada em USD (com 50% de desconto para cached_tokens)."
+            ],
+            "synonyms": [
+              "custo",
+              "gasto",
+              "valor"
+            ]
+          },
+          {
+            "column_name": "environment",
+            "description": [
+              "Ambiente de execucao (prod ou staging)."
+            ],
+            "synonyms": [
+              "ambiente",
+              "env"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "latency_ms",
+            "description": [
+              "Latencia da chamada em milissegundos (filtrar status = 'success')."
+            ],
+            "synonyms": [
+              "latencia",
+              "tempo de resposta"
+            ]
+          },
+          {
+            "column_name": "status",
+            "description": [
+              "Status da chamada (success, error, timeout). Latencia deve considerar apenas status = 'success'."
+            ],
+            "synonyms": [
+              "resultado",
+              "situacao"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "user_feedback",
+            "description": [
+              "Avaliacao do usuario (positive, negative ou NULL quando nao avaliado)."
+            ],
+            "synonyms": [
+              "feedback",
+              "avaliacao"
+            ],
+            "enable_entity_matching": true
+          }
+        ]
+      },
+      {
+        "identifier": "workspace.llm_finops_gold.mart_finops_daily",
+        "description": [
+          "Tabela agregada diaria por (full_date, team_name, model_name). Preferida para tendencias diarias/semanais/mensais, gastos por provedor/time/modelo, taxa de erro agregada, feedback positivo e uso de orcamento mensal (usar MAX(monthly_budget_usd), nunca SUM)."
+        ],
+        "column_configs": [
+          {
+            "column_name": "department",
+            "description": [
+              "Departamento organizacional."
+            ],
+            "synonyms": [
+              "area",
+              "departamento"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "model_name",
+            "description": [
+              "Nome do modelo LLM."
+            ],
+            "synonyms": [
+              "modelo",
+              "llm"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "monthly_budget_usd",
+            "description": [
+              "Orcamento mensal do time em USD (repetido por dia/modelo: usar sempre MAX(monthly_budget_usd), nunca SUM)."
+            ],
+            "synonyms": [
+              "orcamento mensal",
+              "budget"
+            ]
+          },
+          {
+            "column_name": "provider",
+            "description": [
+              "Provedor LLM (Google, OpenAI, Anthropic)."
+            ],
+            "synonyms": [
+              "provedor",
+              "fornecedor"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "team_name",
+            "description": [
+              "Nome do time."
+            ],
+            "synonyms": [
+              "time",
+              "equipe"
+            ],
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
+          },
+          {
+            "column_name": "total_cost_usd",
+            "description": [
+              "Soma diaria de custo em USD."
+            ],
+            "synonyms": [
+              "custo total",
+              "gasto"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "instructions": {
+    "text_instructions": [
+      {
+        "id": "30000000000000000000000000000001",
+        "content": [
+          "Responda sempre em portugues, exibindo custos em USD arredondados para 2 casas decimais (ou 4 casas para custos unitarios) e latencia em milissegundos (ms).",
+          "Use mart_finops_daily para tendencias diarias/semanais/mensais e comparacoes por time, departamento, provedor ou modelo. Ao calcular uso de orcamento mensal na mart_finops_daily, NUNCA use SUM(monthly_budget_usd); use sempre MAX(monthly_budget_usd) por time e mes.",
+          "Use fct_llm_requests quando a pergunta envolver application_name, environment (prod/staging), quebra entre error e timeout, input_tokens/output_tokens separados, ou percentis exatos de latencia (p50/p95) em multi-dia.",
+          "REGRA DE LATENCIA: ao calcular latencia media, p50 ou p95 na fct_llm_requests, filtre SEMPRE WHERE status = 'success' e use PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms).",
+          "REGRA DE TAXA DE ERRO: considere todas as chamadas com status != 'success' (error + timeout) divididas pelo total de chamadas.",
+          "REGRA DE FEEDBACK POSITIVO: calcule positive / NULLIF(positive + negative, 0), ignorando feedbacks nulos.",
+          "REGRA DE CUSTO POR RESPOSTA BEM AVALIADA: calcule SUM(cost_usd) / NULLIF(COUNT_IF(user_feedback = 'positive'), 0) ou na mart SUM(total_cost_usd) / NULLIF(SUM(positive_feedback_count), 0)."
+        ]
+      }
+    ],
+    "example_question_sqls": [
+      {
+        "id": "20000000000000000000000000000001",
+        "question": [
+          "Qual foi o percentual de uso do orcamento mensal de cada time no ultimo mes disponivel?"
+        ],
+        "sql": [
+          "WITH latest_month AS (SELECT MAX(DATE_TRUNC('MONTH', m.full_date)) AS target_month FROM workspace.llm_finops_gold.mart_finops_daily AS m) SELECT CAST(DATE_TRUNC('MONTH', m.full_date) AS DATE) AS billing_month, m.team_name, m.department, ROUND(MAX(m.monthly_budget_usd), 2) AS monthly_budget_usd, ROUND(SUM(m.total_cost_usd), 2) AS monthly_spend_usd, ROUND(SUM(m.total_cost_usd) * 100.0 / NULLIF(MAX(m.monthly_budget_usd), 0), 2) AS budget_utilization_pct FROM workspace.llm_finops_gold.mart_finops_daily AS m CROSS JOIN latest_month AS lm WHERE DATE_TRUNC('MONTH', m.full_date) = lm.target_month GROUP BY CAST(DATE_TRUNC('MONTH', m.full_date) AS DATE), m.team_name, m.department ORDER BY budget_utilization_pct DESC"
+        ]
+      },
+      {
+        "id": "20000000000000000000000000000002",
+        "question": [
+          "Qual e o custo por resposta bem avaliada (feedback positivo) para cada modelo e tier?"
+        ],
+        "sql": [
+          "SELECT m.provider, m.model_name, m.tier, ROUND(SUM(m.total_cost_usd), 2) AS total_cost_usd, SUM(m.positive_feedback_count) AS positive_feedback_count, ROUND(SUM(m.total_cost_usd) / NULLIF(SUM(m.positive_feedback_count), 0), 4) AS cost_per_positive_feedback_usd FROM workspace.llm_finops_gold.mart_finops_daily AS m GROUP BY m.provider, m.model_name, m.tier ORDER BY cost_per_positive_feedback_usd ASC NULLS LAST"
+        ]
+      },
+      {
+        "id": "20000000000000000000000000000003",
+        "question": [
+          "Qual e a latencia media e P95 por modelo considerando apenas chamadas bem-sucedidas?"
+        ],
+        "sql": [
+          "SELECT dm.provider, dm.model_name, COUNT(*) AS success_requests, ROUND(AVG(r.latency_ms), 2) AS avg_latency_ms, ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY r.latency_ms), 2) AS p95_latency_ms FROM workspace.llm_finops_gold.fct_llm_requests AS r INNER JOIN workspace.llm_finops_gold.dim_models AS dm ON r.model_id = dm.model_id WHERE r.status = 'success' GROUP BY dm.provider, dm.model_name ORDER BY p95_latency_ms DESC"
+        ]
+      },
+      {
+        "id": "20000000000000000000000000000004",
+        "question": [
+          "Quais sao as 5 aplicacoes mais caras no ambiente de producao (prod)?"
+        ],
+        "sql": [
+          "SELECT r.application_name, dt.team_name, COUNT(*) AS total_requests, ROUND(SUM(r.cost_usd), 2) AS total_cost_usd, ROUND(AVG(r.cost_usd), 4) AS avg_cost_usd FROM workspace.llm_finops_gold.fct_llm_requests AS r INNER JOIN workspace.llm_finops_gold.dim_teams AS dt ON r.team_id = dt.team_id WHERE r.environment = 'prod' GROUP BY r.application_name, dt.team_name ORDER BY total_cost_usd DESC LIMIT 5"
+        ]
+      }
+    ]
+  }
+}
