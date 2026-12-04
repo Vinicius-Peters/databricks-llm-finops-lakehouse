@@ -1,0 +1,16 @@
+[project]
+name = "databricks-llm-finops-lakehouse"
+version = "0.1.0"
+description = "End-to-end Data Engineering project on Databricks for LLM FinOps & Observability using Auto Loader, Lakeflow Spark Declarative Pipelines, Unity Catalog, and AI/BI Genie."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

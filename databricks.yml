@@ -1,0 +1,43 @@
+bundle:
+  name: databricks-llm-finops-lakehouse
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog target catalog
+    default: workspace
+  landing_schema:
+    description: Schema hosting the landing Managed Volume
+    default: llm_finops_landing
+  bronze_schema:
+    description: Bronze layer schema (Auto Loader raw ingestion)
+    default: llm_finops_bronze
+  silver_schema:
+    description: Silver layer schema (cleaned, deduplicated, expectations)
+    default: llm_finops_silver
+  gold_schema:
+    description: Gold layer schema (star schema & FinOps marts for Genie)
+    default: llm_finops_gold
+  volume_name:
+    description: Managed Volume name for raw landing files
+    default: raw_files
+  warehouse_id:
+    description: Serverless SQL Warehouse ID
+    default: f11a1cd5d28bb67d
+
+targets:
+  dev:
+    default: true
+    mode: development
+    workspace:
+      profile: DEFAULT
+    variables:
+      catalog: workspace
+      landing_schema: llm_finops_landing
+      bronze_schema: llm_finops_bronze
+      silver_schema: llm_finops_silver
+      gold_schema: llm_finops_gold
+      volume_name: raw_files
+      warehouse_id: f11a1cd5d28bb67d
