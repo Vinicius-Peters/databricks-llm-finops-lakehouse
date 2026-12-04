@@ -1,0 +1,28 @@
+resources:
+  pipelines:
+    llm_finops_pipeline:
+      name: "LLM FinOps Medallion Pipeline"
+      catalog: ${var.catalog}
+      schema: ${var.bronze_schema}
+      serverless: true
+      continuous: false
+      channel: CURRENT
+      root_path: ../src/pipelines
+      libraries:
+        - glob:
+            include: ../src/pipelines/bronze_autoloader.py
+        - glob:
+            include: ../src/pipelines/silver_expectations.py
+        - glob:
+            include: ../src/pipelines/gold_finops_model.sql
+      configuration:
+        catalog: ${var.catalog}
+        landing_schema: ${var.landing_schema}
+        bronze_schema: ${var.bronze_schema}
+        silver_schema: ${var.silver_schema}
+        gold_schema: ${var.gold_schema}
+        volume_name: ${var.volume_name}
+      parameters:
+        catalog: ${var.catalog}
+        silver_schema: ${var.silver_schema}
+        gold_schema: ${var.gold_schema}

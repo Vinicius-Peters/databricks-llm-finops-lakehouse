@@ -1,0 +1,17 @@
+resources:
+  jobs:
+    llm_finops_pipeline_job:
+      name: "LLM FinOps Lakehouse Pipeline Job"
+      performance_target: STANDARD
+      tags:
+        aidevkit_project: ai-dev-kit
+        domain: llm-finops
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"
+        timezone_id: "UTC"
+        pause_status: PAUSED
+      tasks:
+        - task_key: run_finops_medallion_pipeline
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.llm_finops_pipeline.id}
+            full_refresh: false
