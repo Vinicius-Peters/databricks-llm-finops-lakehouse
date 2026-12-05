@@ -82,7 +82,7 @@ Três perguntas reais que testei ao vivo no Genie e o que ele retornou:
 ├── databricks.yml                  # Definição do Databricks Asset Bundle (variáveis e target dev)
 ├── pyproject.toml                  # Configuração do projeto Python e pytest
 ├── data_generator/                 # Gerador determinístico de lotes (Batch 1, 2 e 3) e regras de custo
-├── docs/                           # Documentação técnica aprofundada (ADRs e diário de execução)
+├── docs/                           # Documentação técnica aprofundada (Architecture Decision Records)
 ├── genie/                          # Instruções, benchmark questions e SQLs certificados do AI/BI Genie
 ├── resources/                      # Manifestos DAB do pipeline Lakeflow e do job agendado
 ├── src/
@@ -95,10 +95,9 @@ Três perguntas reais que testei ao vivo no Genie e o que ele retornou:
 
 ## Documentação Aprofundada
 
-Se quiser entender o racional por trás de cada escolha ou acompanhar o passo a passo de como cada etapa foi construída e validada no Databricks:
+Se quiser entender o racional por trás de cada escolha arquitetural do projeto:
 
-- **[`docs/DECISIONS.md`](docs/DECISIONS.md)** — Architecture Decision Records (ADRs): o porquê de cada escolha técnica (Auto Loader vs `COPY INTO`, Lakeflow SDP vs notebooks soltos, quarentena explícita, Star Schema + Liquid Clustering, regras de roteamento no Genie).
-- **[`docs/WALKTHROUGH_ETAPAS.md`](docs/WALKTHROUGH_ETAPAS.md)** — Diário técnico de cada Wave, com os problemas encontrados, ajustes feitos e evidências de execução.
+- **[`docs/DECISIONS.md`](docs/DECISIONS.md)** — Architecture Decision Records (ADRs): o porquê de cada escolha técnica (Free Edition vs Azure PAYG, Auto Loader vs leitura batch, Lakeflow SDP vs notebooks soltos, quarentena explícita, Star Schema + Liquid Clustering, regras de roteamento no Genie).
 
 ---
 
