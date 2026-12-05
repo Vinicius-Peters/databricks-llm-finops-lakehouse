@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            data_generator/finops_utils.py \
+            data_generator/generate_batch.py \
+            src/pipelines/bronze_autoloader.py \
+            src/pipelines/silver_expectations.py
+
+      - name: Validate Genie JSON artifacts
+        run: |
+          python -c "
+          import json
+          for path in ['genie/benchmark_questions.json', 'genie/genie_space.json']:
+              with open(path, encoding='utf-8') as f:
+                  json.load(f)
+              print(f'OK: {path}')
+          "
