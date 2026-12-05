@@ -1,5 +1,9 @@
 # Databricks LLM FinOps Lakehouse
 
+[![CI](https://github.com/Vinicius-Peters/databricks-llm-finops-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/Vinicius-Peters/databricks-llm-finops-lakehouse/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Databricks Lakeflow & Genie](https://img.shields.io/badge/Databricks-Lakeflow%20%7C%20Unity%20Catalog%20%7C%20Genie-FF3621?logo=databricks&logoColor=white)
+
 > **Repositório:** `Vinicius-Peters/databricks-llm-finops-lakehouse`
 
 Quando uma empresa começa a colocar múltiplos LLMs em produção — Google Gemini, OpenAI GPT, Anthropic Claude — o primeiro sintoma quase nunca é um erro de código: é a fatura no fim do mês sem ninguém saber explicar direito para onde o dinheiro foi. Time X subiu um agente novo com retry agressivo, alguém deixou um modelo *flagship* respondendo tarefa simples em *staging*, o P95 subiu em um provedor específico e, no fim, ninguém sabe qual modelo entrega o menor custo por resposta que o usuário realmente aprovou.
@@ -148,8 +152,11 @@ Se quiser entender o racional por trás de cada escolha arquitetural do projeto:
    databricks bundle run llm_finops_pipeline_job
    ```
 
-6. **(Opcional) Rode os testes unitários locais:**
+6. **(Opcional) Rode os testes unitários e o runner de benchmarks do Genie:**
 
    ```bash
-   pytest
+   python -m unittest discover -s tests -v
+   python genie/run_benchmarks.py --dry-run
+   # Para executar os 12 benchmarks reais contra o SQL Warehouse:
+   python genie/run_benchmarks.py --warehouse-id f11a1cd5d28bb67d --profile DEFAULT
    ```
