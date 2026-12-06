@@ -6,9 +6,9 @@
 
 > **Repositório:** `Vinicius-Peters/databricks-llm-finops-lakehouse`
 
-Quando uma empresa começa a colocar múltiplos LLMs em produção — Google Gemini, OpenAI GPT, Anthropic Claude — o primeiro sintoma quase nunca é um erro de código: é a fatura no fim do mês sem ninguém saber explicar direito para onde o dinheiro foi. Time X subiu um agente novo com retry agressivo, alguém deixou um modelo *flagship* respondendo tarefa simples em *staging*, o P95 subiu em um provedor específico e, no fim, ninguém sabe qual modelo entrega o menor custo por resposta que o usuário realmente aprovou.
+Quando uma empresa começa a colocar múltiplos LLMs em produção (Google Gemini, OpenAI GPT, Anthropic Claude), o primeiro sintoma quase nunca é um erro de código: é a fatura no fim do mês sem ninguém saber explicar direito para onde o dinheiro foi. Time X subiu um agente novo com retry agressivo, alguém deixou um modelo *flagship* respondendo tarefa simples em *staging*, o P95 subiu em um provedor específico e, no fim, ninguém sabe qual modelo entrega o menor custo por resposta que o usuário realmente aprovou.
 
-Construí este projeto para resolver exatamente esse tipo de visibilidade usando uma arquitetura Lakehouse ponta a ponta no **Databricks Free Edition (Serverless, custo zero)**. A ideia não foi montar um "hello world" estático com um CSV único, mas simular o ciclo real de ingestão incremental: dados limpos na base, retries duplicados e registros corrompidos no segundo lote, evolução de schema no terceiro lote com campos novos (`cached_tokens` e `reasoning_tokens`) e valores malformados caindo em `_rescued_data` — tudo validado até a camada Gold e consultado em português no **AI/BI Genie**.
+Construí este projeto para resolver exatamente esse tipo de visibilidade usando uma arquitetura Lakehouse ponta a ponta no **Databricks Free Edition (Serverless, custo zero)**. A ideia não foi montar um "hello world" estático com um CSV único, mas simular o ciclo real de ingestão incremental: dados limpos na base, retries duplicados e registros corrompidos no segundo lote, evolução de schema no terceiro lote com campos novos (`cached_tokens` e `reasoning_tokens`) e valores malformados caindo em `_rescued_data`, tudo validado até a camada Gold e consultado em português no **AI/BI Genie**.
 
 ---
 
@@ -40,9 +40,9 @@ Em vez de rodar tudo de uma vez e assumir que funcionou, executei o pipeline inc
 
 | Batch | Cenário testado | Entrada no Volume | Bronze (`llm_requests_raw`) | Silver (`llm_requests`) | Quarentena (`llm_requests_quarantine`) | Gold (`fct_llm_requests`) |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| **Batch 1 — Base** | Carga inicial limpa | `2.000` eventos + `6` modelos + `5` times | `2000` (`1` arquivo) | `2000` | `0` | `2000` (`dim_date = 60`, `mart_finops_daily = 1218`) |
-| **Batch 2 — Qualidade & Idempotência** | Incremental + retries + dados sujos | `+355` eventos (`300` válidos, `25` retries duplicados, `30` sujos) | `2355` (`2` arquivos) | `2300` (`2300` distintos) | `30` | `2300` |
-| **Batch 3 — Schema Evolution & `_rescued_data`** | Novas colunas + tipos quebrados | `+310` eventos (`300` com `cached_tokens`/`reasoning_tokens`, `10` malformados) | `2665` (`3` arquivos, `10` em `_rescued_data`) | `2600` | `40` (`30` do B2 + `10` do B3) | `2600` (gasto total **USD 27.63**) |
+| **Batch 1 (Base)** | Carga inicial limpa | `2.000` eventos + `6` modelos + `5` times | `2000` (`1` arquivo) | `2000` | `0` | `2000` (`dim_date = 60`, `mart_finops_daily = 1218`) |
+| **Batch 2 (Qualidade & Idempotência)** | Incremental + retries + dados sujos | `+355` eventos (`300` válidos, `25` retries duplicados, `30` sujos) | `2355` (`2` arquivos) | `2300` (`2300` distintos) | `30` | `2300` |
+| **Batch 3 (Schema Evolution & `_rescued_data`)** | Novas colunas + tipos quebrados | `+310` eventos (`300` com `cached_tokens`/`reasoning_tokens`, `10` malformados) | `2665` (`3` arquivos, `10` em `_rescued_data`) | `2600` | `40` (`30` do B2 + `10` do B3) | `2600` (gasto total **USD 27.63**) |
 
 Os detalhes que mais importaram em cada execução:
 
@@ -101,7 +101,7 @@ Três perguntas reais que testei ao vivo no Genie e o que ele retornou:
 
 Se quiser entender o racional por trás de cada escolha arquitetural do projeto:
 
-- **[`docs/DECISIONS.md`](docs/DECISIONS.md)** — Architecture Decision Records (ADRs): o porquê de cada escolha técnica (Free Edition vs Azure PAYG, Auto Loader vs leitura batch, Lakeflow SDP vs notebooks soltos, quarentena explícita, Star Schema + Liquid Clustering, regras de roteamento no Genie).
+- **[`docs/DECISIONS.md`](docs/DECISIONS.md)**: Architecture Decision Records (ADRs) com o contexto e a decisão técnica de cada camada (Free Edition Serverless, Auto Loader, Lakeflow SDP com quarentena, Star Schema + Liquid Clustering e curadoria do Genie).
 
 ---
 
