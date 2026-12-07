@@ -79,6 +79,28 @@ Três perguntas reais que testei ao vivo no Genie e o que ele retornou:
 
 ---
 
+## Por dentro do Genie:
+
+Para ver como o Genie lida com uma pergunta composta (misturando FinOps e qualidade na mesma interação), testei o seguinte prompt direto na interface do **AI/BI Genie**:
+
+> *"Qual o custo de LLM por time e por departamento desde o inicio do ano? Como tem sido a taxa de aprovacao?"*
+
+A partir dessa única pergunta em linguagem natural, o Genie consultou a camada Gold seguindo as regras configuradas em `genie/instructions.md` (calculando a taxa de aprovação apenas sobre respostas avaliadas e mantendo os custos em USD), gerou gráficos interativos e entregou um resumo executivo com os principais destaques:
+
+- **Custo e taxa de aprovação por time:** o time **Data & BI Intelligence** liderou o gasto com **USD 6.10** (`547` requisições), seguido por **Growth & Content** (**USD 5.83**) e **Customer Support AI** (**USD 5.61**), mantendo a taxa de aprovação consistente acima de 70% em todos os times.
+
+![Custo e Taxa de Aprovação por Time no AI/BI Genie](docs/assets/genie_custo_taxa_aprovacao_time.jpg)
+
+- **Visão consolidada por departamento:** **Data Platform** (**USD 6.10**) e **Marketing** (**USD 5.83**) aparecem no topo, com custo médio por requisição muito próximo entre áreas (entre **USD 0.0100** e **USD 0.0112**).
+
+![Custo Total por Departamento no AI/BI Genie](docs/assets/genie_custo_departamento.png)
+
+- **Destaques de aprovação e insights automáticos:** **Fraud & Risk Analytics** (`72.9%`) e **Developer Platform** (`72.46%`) lideraram em qualidade percebida, com variação total de apenas `2.86` pontos percentuais entre o melhor e o pior time.
+
+![Destaques de Aprovação e Insights no AI/BI Genie](docs/assets/genie_destaques_aprovacao_insights.jpg)
+
+---
+
 ## Estrutura do Repositório
 
 ```text
