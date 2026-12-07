@@ -81,7 +81,7 @@ Três perguntas reais que testei ao vivo no Genie e o que ele retornou:
 
 ## Por dentro do Genie:
 
-Para ver como o espaço responde a uma pergunta composta (misturando FinOps e qualidade na mesma interação), testei o seguinte prompt direto na interface do **AI/BI Genie**:
+Para ver como o Genie lida com uma pergunta composta (misturando FinOps e qualidade na mesma interação), testei o seguinte prompt direto na interface do **AI/BI Genie**:
 
 > *"Qual o custo de LLM por time e por departamento desde o inicio do ano? Como tem sido a taxa de aprovacao?"*
 
