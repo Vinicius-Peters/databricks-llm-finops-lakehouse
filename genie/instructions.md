@@ -1,74 +1,74 @@
-# Instruções Gerais do Genie Space — LLM FinOps Lakehouse
+# General Genie Space Instructions: LLM FinOps Lakehouse
 
-Este Genie Space responde a perguntas de **FinOps, custo, uso de tokens, latência, confiabilidade e qualidade (feedback)** de chamadas a LLMs no catálogo `workspace.llm_finops_gold`. Responda sempre em **português**, apresentando valores monetários em **USD** e especificando claramente filtros de período, ambiente ou status aplicados.
+This Genie Space answers questions about **FinOps, cost, token usage, latency, reliability, and quality (feedback)** for LLM requests in the `workspace.llm_finops_gold` schema. Always respond in **English**, displaying monetary values in **USD** and clearly stating any date range, environment, or status filters applied.
 
 ---
 
-## 1. Escolha da Tabela Correta (Roteamento)
+## 1. Choosing the Right Table (Routing)
 
-Todas as tabelas estão no schema `workspace.llm_finops_gold`.
+All tables live in the `workspace.llm_finops_gold` schema.
 
-### Use `mart_finops_daily` (tabela agregada diária — preferida para visão executiva)
-- **Quando usar:** tendências diárias, semanais ou mensais; comparações por `team_name`, `department`, `model_name`, `provider` ou `tier`; taxa de erro agregada; taxa de feedback positivo; consumo de orçamento mensal.
-- **Granularidade:** uma linha por `(full_date, team_name, model_name)`.
-- **Cuidado com duplicação de orçamento:** `monthly_budget_usd` se repete em todas as linhas diárias e de modelos do mesmo time. Ao agregar por time ou mês, **nunca use `SUM(monthly_budget_usd)`** — use `MAX(monthly_budget_usd)` (ou consulte `dim_teams` diretamente).
+### Use `mart_finops_daily` (daily aggregate table, preferred for executive views)
+- **When to use:** daily, weekly, or monthly trends; comparisons by `team_name`, `department`, `model_name`, `provider`, or `tier`; aggregate error rate; positive feedback rate; monthly budget utilization.
+- **Granularity:** one row per `(full_date, team_name, model_name)`.
+- **Avoid budget fan-out:** `monthly_budget_usd` repeats across every daily and model row for the same team. When aggregating by team or month, **never use `SUM(monthly_budget_usd)`**; always use `MAX(monthly_budget_usd)` (or query `dim_teams` directly).
 
-### Use `fct_llm_requests` (tabela fato granular — nível de requisição)
-- **Quando usar:** análises por `application_name`, `environment` (ex.: `prod`, `staging`, `dev`), `status` específico (`error` vs `timeout`), `input_tokens`, `output_tokens`, timestamp exato (`request_timestamp`) ou cálculo de **percentis exatos** (`p50`, `p95`, `p99`) em recortes multi-dia/multi-modelo.
-- **Não recalcule percentis fazendo média de `p50_latency_ms` ou `p95_latency_ms` da `mart_finops_daily`:** para p50/p95 em janelas maiores que um dia ou agrupamentos diferentes de `(full_date, team_name, model_name)`, consulte `fct_llm_requests`.
+### Use `fct_llm_requests` (granular fact table, request level)
+- **When to use:** analysis by `application_name`, `environment` (e.g., `prod`, `staging`, `dev`), specific `status` (`error` vs `timeout`), separate `input_tokens` and `output_tokens`, exact timestamp (`request_timestamp`), or **exact percentiles** (`p50`, `p95`, `p99`) across multi-day or multi-model slices.
+- **Do not recompute percentiles by averaging `p50_latency_ms` or `p95_latency_ms` from `mart_finops_daily`:** for p50/p95 across windows longer than one day or groupings other than `(full_date, team_name, model_name)`, always query `fct_llm_requests`.
 
-### Tabelas de Dimensão (`dim_models`, `dim_teams`, `dim_date`)
-- **`dim_models`** (`model_id`): preços de tabela (`input_cost_per_1m`, `output_cost_per_1m`), `provider`, `model_name`, `tier`, `context_window`.
+### Dimension Tables (`dim_models`, `dim_teams`, `dim_date`)
+- **`dim_models`** (`model_id`): list prices (`input_cost_per_1m`, `output_cost_per_1m`), `provider`, `model_name`, `tier`, `context_window`.
 - **`dim_teams`** (`team_id`): `team_name`, `department`, `monthly_budget_usd`, `owner_email`.
 - **`dim_date`** (`date_key` INT `YYYYMMDD`): `full_date`, `year`, `month`, `month_name`, `day_of_week`, `is_weekend`.
 
-### Joins Recomendados
+### Recommended Joins
 - `fct_llm_requests.model_id = dim_models.model_id`
 - `fct_llm_requests.team_id = dim_teams.team_id`
 - `fct_llm_requests.date_key = dim_date.date_key`
 
 ---
 
-## 2. Regras de Negócio e Fórmulas Oficiais
+## 2. Business Rules and Official Formulas
 
-1. **Latência (`p50`, `p95`, média) somente em chamadas bem-sucedidas:**
-   - Sempre filtre `status = 'success'` ao calcular latência (`latency_ms`) na `fct_llm_requests`.
-   - Exemplo em Databricks SQL:
-     `PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms)` com `WHERE status = 'success'`.
-   - Na `mart_finops_daily`, `p50_latency_ms` e `p95_latency_ms` já consideram apenas `success_requests`.
+1. **Latency (`p50`, `p95`, average) on successful calls only:**
+   - Always filter `status = 'success'` when computing latency (`latency_ms`) from `fct_llm_requests`.
+   - Databricks SQL example:
+     `PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms)` with `WHERE status = 'success'`.
+   - In `mart_finops_daily`, `p50_latency_ms` and `p95_latency_ms` already include only `success_requests`.
 
-2. **Taxa de erro (Error Rate):**
-   - Inclui todas as requisições que não foram bem-sucedidas (`status != 'success'`, isto é, `error` + `timeout`).
-   - Na `mart_finops_daily`: `(SUM(total_requests) - SUM(success_requests)) * 1.0 / NULLIF(SUM(total_requests), 0)` (equivalente a `SUM(error_requests) * 1.0 / NULLIF(SUM(total_requests), 0)`).
-   - Na `fct_llm_requests`: `COUNT_IF(status != 'success') * 1.0 / NULLIF(COUNT(*), 0)`.
-   - Quando o usuário pedir separadamente erros e timeouts, quebre por `status IN ('error', 'timeout')` na `fct_llm_requests`.
+2. **Error Rate:**
+   - Includes all requests that did not succeed (`status != 'success'`, meaning `error` + `timeout`).
+   - In `mart_finops_daily`: `(SUM(total_requests) - SUM(success_requests)) * 1.0 / NULLIF(SUM(total_requests), 0)` (equivalent to `SUM(error_requests) * 1.0 / NULLIF(SUM(total_requests), 0)`).
+   - In `fct_llm_requests`: `COUNT_IF(status != 'success') * 1.0 / NULLIF(COUNT(*), 0)`.
+   - When the user asks for errors and timeouts separately, break down by `status IN ('error', 'timeout')` on `fct_llm_requests`.
 
-3. **Taxa de feedback positivo (Positive Feedback Rate):**
-   - Calculada **apenas sobre requisições avaliadas** (ignorando `user_feedback IS NULL`).
-   - Na `fct_llm_requests`: `COUNT_IF(user_feedback = 'positive') * 1.0 / NULLIF(COUNT_IF(user_feedback IN ('positive', 'negative')), 0)`.
-   - Na `mart_finops_daily`: `SUM(positive_feedback_count) * 1.0 / NULLIF(SUM(positive_feedback_count + negative_feedback_count), 0)`.
+3. **Positive Feedback Rate:**
+   - Calculated **only over rated requests** (ignoring `user_feedback IS NULL`).
+   - In `fct_llm_requests`: `COUNT_IF(user_feedback = 'positive') * 1.0 / NULLIF(COUNT_IF(user_feedback IN ('positive', 'negative')), 0)`.
+   - In `mart_finops_daily`: `SUM(positive_feedback_count) * 1.0 / NULLIF(SUM(positive_feedback_count + negative_feedback_count), 0)`.
 
-4. **Custo por resposta bem avaliada (Cost per Positive Feedback):**
-   - Mede a eficiência financeira da qualidade percebida pelo usuário.
-   - Na `fct_llm_requests`: `SUM(cost_usd) / NULLIF(COUNT_IF(user_feedback = 'positive'), 0)`.
-   - Na `mart_finops_daily`: `SUM(total_cost_usd) / NULLIF(SUM(positive_feedback_count), 0)`.
+4. **Cost per Positive Feedback:**
+   - Measures the financial efficiency of user-perceived quality.
+   - In `fct_llm_requests`: `SUM(cost_usd) / NULLIF(COUNT_IF(user_feedback = 'positive'), 0)`.
+   - In `mart_finops_daily`: `SUM(total_cost_usd) / NULLIF(SUM(positive_feedback_count), 0)`.
 
-5. **Uso de orçamento mensal (%):**
-   - Fórmula: `(gasto mensal do time / monthly_budget_usd) * 100`.
-   - Agregue `total_cost_usd` (ou `cost_usd`) por mês (`DATE_TRUNC('MONTH', full_date)`) e por time (`team_name`), dividindo por `MAX(monthly_budget_usd)` (ou `dim_teams.monthly_budget_usd`).
+5. **Monthly Budget Utilization (%):**
+   - Formula: `(team monthly spend / monthly_budget_usd) * 100`.
+   - Aggregate `total_cost_usd` (or `cost_usd`) by month (`DATE_TRUNC('MONTH', full_date)`) and by team (`team_name`), dividing by `MAX(monthly_budget_usd)` (or `dim_teams.monthly_budget_usd`).
 
-6. **Moeda e Unidades:**
-   - Todos os valores financeiros (`cost_usd`, `total_cost_usd`, `avg_cost_usd`, `monthly_budget_usd`, `input_cost_per_1m`, `output_cost_per_1m`) estão em **dólares americanos (USD)**.
-   - Latência (`latency_ms`, `p50_latency_ms`, `p95_latency_ms`) está em **milissegundos (ms)**.
-   - Preços de `dim_models` são por **1 milhão (1M) de tokens**.
+6. **Currency and Units:**
+   - All monetary values (`cost_usd`, `total_cost_usd`, `avg_cost_usd`, `monthly_budget_usd`, `input_cost_per_1m`, `output_cost_per_1m`) are in **US Dollars (USD)**.
+   - Latency (`latency_ms`, `p50_latency_ms`, `p95_latency_ms`) is in **milliseconds (ms)**.
+   - Prices in `dim_models` are per **1 million (1M) tokens**.
 
-7. **Uso de Cache e Reasoning Tokens:**
-   - Taxa de cache de entrada (na `fct_llm_requests`): `SUM(cached_tokens) * 1.0 / NULLIF(SUM(input_tokens), 0)`.
-   - Na `mart_finops_daily` (onde não há `input_tokens` separado), use `cached_tokens` / `total_tokens` ou junte/consulte `fct_llm_requests` para razão sobre tokens de entrada.
+7. **Prompt Caching and Reasoning Tokens:**
+   - Input cache hit rate (on `fct_llm_requests`): `SUM(cached_tokens) * 1.0 / NULLIF(SUM(input_tokens), 0)`.
+   - On `mart_finops_daily` (which does not separate `input_tokens`), use `cached_tokens / total_tokens` or query `fct_llm_requests` for the ratio against input tokens.
 
 ---
 
-## 3. Convenções de Resposta
-- Sempre exiba valores de custo arredondados para 2 casas decimais (`ROUND(..., 2)`) em relatórios executivos, ou 4 casas para custos unitários por requisição (`avg_cost_usd`).
-- Ao rankear modelos, times ou aplicações, ordene de forma descrescente pela métrica principal e informe o período analisado.
-- Evite usar `SELECT *`; selecione apenas as colunas relevantes para a pergunta.
+## 3. Response Conventions
+- Always display cost values rounded to 2 decimal places (`ROUND(..., 2)`) in executive reports, or 4 decimal places for unit costs per request (`avg_cost_usd`).
+- When ranking models, teams, or applications, sort in descending order by the primary metric and state the analyzed period.
+- Avoid `SELECT *`; select only the columns relevant to the question.

@@ -1,53 +1,53 @@
 # Architecture Decision Records (ADRs): Databricks LLM FinOps Lakehouse
 
-Este documento registra as seis decisões arquiteturais centrais do projeto **Databricks LLM FinOps Lakehouse**, resumindo o contexto e a solução adotada em cada camada da arquitetura.
+This document records the six core architectural decisions behind **Databricks LLM FinOps Lakehouse**, summarizing the context and the technical decision adopted for each layer of the architecture.
 
 ---
 
 ## ADR-01: Databricks Free Edition (Serverless + Managed Volumes)
 
-- **Contexto:** O projeto precisava rodar um pipeline Lakehouse completo na nuvem (com Unity Catalog, ingestão incremental via Auto Loader (`cloudFiles`), Lakeflow Spark Declarative Pipelines, Serverless SQL Warehouse e AI/BI Genie), sem gerar surpresas na fatura nem travar em limites de cota de assinatura gratuita de cloud.
-- **Decisão:** Adotar o **Databricks Free Edition** com computação **100% Serverless** (`serverless: true` no pipeline, `performance_target: STANDARD` no job e `Serverless Starter Warehouse` `f11a1cd5d28bb67d`) e **Unity Catalog Managed Volumes** (`workspace.llm_finops_landing.raw_files`) como landing zone.
+- **Context:** The project needed to run a complete cloud Lakehouse pipeline (Unity Catalog, incremental ingestion with Auto Loader (`cloudFiles`), Lakeflow Spark Declarative Pipelines, Serverless SQL Warehouse, and AI/BI Genie) without unexpected cloud bills or getting blocked by free-tier vCPU quota limits.
+- **Decision:** Adopt **Databricks Free Edition** with **100% Serverless** compute (`serverless: true` on the pipeline, `performance_target: STANDARD` on the job, and `Serverless Starter Warehouse` `f11a1cd5d28bb67d`) and **Unity Catalog Managed Volumes** (`workspace.llm_finops_landing.raw_files`) as the landing zone.
 
 ---
 
-## ADR-02: Domínio FinOps & Observabilidade de LLMs + Gerador Sintético em 3 Lotes Progressivos
+## ADR-02: LLM FinOps & Observability Domain + Deterministic 3-Batch Synthetic Generator
 
-- **Contexto:** Projetos baseados em CSVs estáticos costumam virar pipelines batch únicos (`overwrite`), que não demonstram na prática como um Lakehouse se comporta diante de arquivos chegando ao longo do tempo, reenvios duplicados, linhas corrompidas e evolução de schema.
-- **Decisão:** Construir o projeto no domínio de **FinOps e Observabilidade de LLMs** (monitoramento de custo por token, latência P50/P95, erros/timeouts, feedback e orçamentos por time) aliado a um **gerador sintético determinístico (`seed=42`) em 3 lotes progressivos** em [generate_batch.py](../data_generator/generate_batch.py) e [finops_utils.py](../data_generator/finops_utils.py).
+- **Context:** Projects built on static CSVs tend to become one-off batch (`overwrite`) pipelines that fail to demonstrate how a Lakehouse handles files arriving over time, duplicate retries, corrupted rows, and schema evolution.
+- **Decision:** Build the project around the **LLM FinOps & Observability** domain (tracking token costs, P50/P95 latency, errors/timeouts, user feedback, and team budgets) paired with a **deterministic synthetic generator (`seed=42`) producing 3 progressive batches** in [generate_batch.py](../data_generator/generate_batch.py) and [finops_utils.py](../data_generator/finops_utils.py).
 
 ---
 
-## ADR-03: Auto Loader (`cloudFiles`) com `schemaEvolutionMode=addNewColumns` e `_rescued_data`
+## ADR-03: Auto Loader (`cloudFiles`) with `schemaEvolutionMode=addNewColumns` and `_rescued_data`
 
-- **Contexto:** Arquivos NDJSON de telemetria e CSVs de catálogos chegam incrementalmente no Volume `/Volumes/workspace/llm_finops_landing/raw_files`. Além disso, provedores de LLM lançam novas métricas no payload (como `cached_tokens` e `reasoning_tokens` no Lote 3) e eventuais bugs de serialização enviam tipos inválidos.
-- **Decisão:** Padronizar toda a camada Bronze em [bronze_autoloader.py](../src/pipelines/bronze_autoloader.py) usando **Auto Loader (`spark.readStream.format("cloudFiles")`)** com:
+- **Context:** Telemetry NDJSON files and catalog CSVs arrive incrementally in the Volume `/Volumes/workspace/llm_finops_landing/raw_files`. In addition, LLM providers introduce new payload metrics over time (such as `cached_tokens` and `reasoning_tokens` in Batch 3), and occasional serialization bugs produce invalid data types.
+- **Decision:** Standardize the entire Bronze layer in [bronze_autoloader.py](../src/pipelines/bronze_autoloader.py) using **Auto Loader (`spark.readStream.format("cloudFiles")`)** with:
   - `cloudFiles.schemaEvolutionMode = "addNewColumns"`
   - `cloudFiles.inferColumnTypes = "true"`
   - `rescuedDataColumn = "_rescued_data"`
-  - Colunas de linhagem técnica: `_ingested_at` e `_source_file` (`_metadata.file_path`).
+  - Technical lineage columns: `_ingested_at` and `_source_file` (`_metadata.file_path`).
 
 ---
 
-## ADR-04: Lakeflow Spark Declarative Pipelines + Tabela de Quarentena
+## ADR-04: Lakeflow Spark Declarative Pipelines + Quarantine Table
 
-- **Contexto:** Em pipelines de dados de FinOps, simplesmente deletar linhas inválidas sem rastreabilidade impede responder por que requisições saíram da contagem. Por outro lado, falhar o pipeline inteiro por causa de 1 registro malformado trava toda a observabilidade.
-- **Decisão:** Implementar a orquestração declarativa com **Lakeflow Spark Declarative Pipelines** (`from pyspark import pipelines as dp`, `serverless: true`), combinando:
-  - `@dp.expect_all_or_drop(LLM_REQUEST_QUALITY_RULES)` na tabela limpa `workspace.llm_finops_silver.llm_requests` (com `dropDuplicates(["request_id"])`);
-  - Uma tabela gêmea de **Quarentena** (`workspace.llm_finops_silver.llm_requests_quarantine`) alimentada pela mesma transformação base `_prepare_llm_requests_stream()`, gravando `quarantine_reason` concatenado (ex.: `invalid_or_unknown_model_id; invalid_output_tokens`, `invalid_latency_ms; rescued_data_present`) e `quarantined_at`.
+- **Context:** In FinOps data pipelines, silently dropping invalid rows without traceability makes it impossible to explain why certain requests were excluded from counts. On the other hand, failing the entire pipeline because of a single malformed record stalls observability.
+- **Decision:** Implement declarative orchestration with **Lakeflow Spark Declarative Pipelines** (`from pyspark import pipelines as dp`, `serverless: true`), combining:
+  - `@dp.expect_all_or_drop(LLM_REQUEST_QUALITY_RULES)` on the clean table `workspace.llm_finops_silver.llm_requests` (with `dropDuplicates(["request_id"])`);
+  - A companion **Quarantine** table (`workspace.llm_finops_silver.llm_requests_quarantine`) fed by the same base transformation `_prepare_llm_requests_stream()`, recording concatenated `quarantine_reason` values (e.g., `invalid_or_unknown_model_id; invalid_output_tokens`, `invalid_latency_ms; rescued_data_present`) and `quarantined_at`.
 
 ---
 
-## ADR-05: Star Schema + `mart_finops_daily` + Comentários no Unity Catalog + `column_configs` no AI/BI Genie
+## ADR-05: Star Schema + `mart_finops_daily` + Unity Catalog Comments + AI/BI Genie `column_configs`
 
-- **Contexto:** Uma camada Gold bem modelada para analistas SQL ainda pode induzir um assistente de Text-to-SQL (AI/BI Genie) a erros sutis de negócio, principalmente somar um orçamento mensal repetido em múltiplas linhas diárias (**fan-out**) ou calcular "média de P95" em cima de uma tabela já agregada por dia.
-- **Decisão:** Construir a Gold em [gold_finops_model.sql](../src/pipelines/gold_finops_model.sql) como um **Star Schema** (`dim_models`, `dim_teams`, `dim_date`, `fct_llm_requests`) **mais** uma tabela agregada executiva (`mart_finops_daily`), acompanhados de:
-  1. **Comentários ricos de tabela e coluna no Unity Catalog** (incluindo unidade em USD/ms e regras de cálculo);
-  2. **Instruções explícitas de roteamento** em [instructions.md](../genie/instructions.md), 8 queries certificadas em [certified_queries.sql](../genie/certified_queries.sql) e metadados `column_configs` em [genie_space.json](../genie/genie_space.json) (com sinônimos em português, `enable_entity_matching: true` e `enable_format_assistance: true`, ordenados alfabeticamente por `column_name` conforme exigência da API do Genie).
+- **Context:** Even a Gold layer well modeled for SQL analysts can mislead a Text-to-SQL assistant (AI/BI Genie) into subtle business mistakes, especially summing a monthly budget repeated across daily rows (**fan-out**) or averaging daily pre-aggregated P95 latency values.
+- **Decision:** Build the Gold layer in [gold_finops_model.sql](../src/pipelines/gold_finops_model.sql) as a **Star Schema** (`dim_models`, `dim_teams`, `dim_date`, `fct_llm_requests`) **plus** an executive aggregate mart (`mart_finops_daily`), complemented by:
+  1. **Rich table and column comments in Unity Catalog** (including USD/ms units and calculation rules);
+  2. **Explicit routing instructions** in [instructions.md](../genie/instructions.md), 8 certified queries in [certified_queries.sql](../genie/certified_queries.sql), and `column_configs` metadata in [genie_space.json](../genie/genie_space.json) (with business synonyms, `enable_entity_matching: true`, and `enable_format_assistance: true`, sorted alphabetically by `column_name` as required by the Genie API).
 
 ---
 
 ## ADR-06: Databricks Asset Bundles (DABs) + GitHub Issues
 
-- **Contexto:** Pipelines e Jobs criados manualmente na interface web do Databricks não são versionáveis, não têm code review e dificultam a reprodução do ambiente em outro catálogo ou workspace.
-- **Decisão:** Definir toda a infraestrutura de dados e execução como código usando **Databricks Asset Bundles (DABs)** ([databricks.yml](../databricks.yml), [llm_finops.pipeline.yml](../resources/llm_finops.pipeline.yml) e [llm_finops.job.yml](../resources/llm_finops.job.yml)) e organizar o controle de entregas por **GitHub Issues** e **Pull Requests** validados com **GitHub Actions CI**.
+- **Context:** Pipelines and Jobs created manually in the Databricks web UI cannot be version-controlled, lack code review, and make it hard to reproduce the environment in another catalog or workspace.
+- **Decision:** Define all data infrastructure and execution workflows as code using **Databricks Asset Bundles (DABs)** ([databricks.yml](../databricks.yml), [llm_finops.pipeline.yml](../resources/llm_finops.pipeline.yml), and [llm_finops.job.yml](../resources/llm_finops.job.yml)), and track delivery through **GitHub Issues** and **Pull Requests** validated by **GitHub Actions CI**.

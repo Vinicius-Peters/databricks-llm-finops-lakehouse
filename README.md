@@ -4,148 +4,148 @@
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Databricks Lakeflow & Genie](https://img.shields.io/badge/Databricks-Lakeflow%20%7C%20Unity%20Catalog%20%7C%20Genie-FF3621?logo=databricks&logoColor=white)
 
-> **Repositório:** `Vinicius-Peters/databricks-llm-finops-lakehouse`
+> **Repository:** `Vinicius-Peters/databricks-llm-finops-lakehouse`
 
-Quando uma empresa começa a colocar múltiplos LLMs em produção (Google Gemini, OpenAI GPT, Anthropic Claude), o primeiro sintoma quase nunca é um erro de código: é a fatura no fim do mês sem ninguém saber explicar direito para onde o dinheiro foi. Time X subiu um agente novo com retry agressivo, alguém deixou um modelo *flagship* respondendo tarefa simples em *staging*, o P95 subiu em um provedor específico e, no fim, ninguém sabe qual modelo entrega o menor custo por resposta que o usuário realmente aprovou.
+When a company starts running multiple LLMs in production (Google Gemini, OpenAI GPT, Anthropic Claude), the first symptom is rarely a code crash: it is the bill at the end of the month with no clear explanation of where the money went. Team X deployed a new agent with aggressive retries, someone left a flagship model answering simple tasks in staging, P95 latency spiked on a specific provider, and in the end nobody knows which model delivers the lowest cost per answer that users actually approved.
 
-Construí este projeto para resolver exatamente esse tipo de visibilidade usando uma arquitetura Lakehouse ponta a ponta no **Databricks Free Edition (Serverless, custo zero)**. A ideia não foi montar um "hello world" estático com um CSV único, mas simular o ciclo real de ingestão incremental: dados limpos na base, retries duplicados e registros corrompidos no segundo lote, evolução de schema no terceiro lote com campos novos (`cached_tokens` e `reasoning_tokens`) e valores malformados caindo em `_rescued_data`, tudo validado até a camada Gold e consultado em português no **AI/BI Genie**.
+I built this project to solve that exact visibility gap using an end-to-end Lakehouse architecture on **Databricks Free Edition (Serverless, zero cost)**. The goal was not to build a static "hello world" with a single CSV, but to simulate a real incremental ingestion lifecycle: clean baseline data, duplicate retries and corrupted records in the second batch, schema evolution in the third batch with new fields (`cached_tokens` and `reasoning_tokens`) and malformed values landing in `_rescued_data`, all validated through the Gold layer and queried in natural language through **AI/BI Genie**.
 
 ---
 
-## Arquitetura do Projeto
+## Project Architecture
 
 ```mermaid
 flowchart LR
     V["Unity Catalog Managed Volume<br/>/Volumes/workspace/llm_finops_landing/raw_files"] --> B["Bronze: Auto Loader (cloudFiles)<br/>llm_requests_raw · models_raw · teams_raw<br/>schemaEvolutionMode=addNewColumns + _rescued_data"]
-    B --> S["Silver: Lakeflow SDP (PySpark)<br/>Deduplicação + Expectations<br/>llm_requests · models · teams"]
-    B --> Q["Quarentena: Silver<br/>llm_requests_quarantine<br/>Registros inválidos ou resgatados"]
+    B --> S["Silver: Lakeflow SDP (PySpark)<br/>Deduplication + Expectations<br/>llm_requests · models · teams"]
+    B --> Q["Quarantine: Silver<br/>llm_requests_quarantine<br/>Invalid or rescued records"]
     S --> G["Gold: Star Schema (SQL Materialized Views + Liquid Clustering)<br/>dim_models · dim_teams · dim_date<br/>fct_llm_requests · mart_finops_daily"]
     G --> AI["AI/BI Genie<br/>LLM FinOps &amp; Observability Assistant"]
 ```
 
-### Stack e Decisões Principais
+### Stack and Key Decisions
 
-- **Compute & Orquestração:** Databricks Free Edition (`$0` Serverless) com **Databricks Asset Bundles (DABs)** ([`databricks.yml`](databricks.yml), [`resources/llm_finops.pipeline.yml`](resources/llm_finops.pipeline.yml) e [`resources/llm_finops.job.yml`](resources/llm_finops.job.yml)) e **Serverless SQL Warehouse**.
-- **Governança & Storage:** **Unity Catalog** no catálogo `workspace`, separado por camadas (`llm_finops_landing`, `llm_finops_bronze`, `llm_finops_silver`, `llm_finops_gold`) e Managed Volume em `/Volumes/workspace/llm_finops_landing/raw_files` ([`src/setup/unity_catalog_setup.sql`](src/setup/unity_catalog_setup.sql)).
-- **Ingestão Incremental (Bronze):** **Auto Loader (`cloudFiles`)** em [`src/pipelines/bronze_autoloader.py`](src/pipelines/bronze_autoloader.py) com `cloudFiles.schemaEvolutionMode = addNewColumns`, inferência de tipos e coluna `_rescued_data` para não perder nenhum payload inesperado.
-- **Qualidade & Transformação (Silver):** **Lakeflow Spark Declarative Pipelines** usando a API moderna `from pyspark import pipelines as dp` ([`src/pipelines/silver_expectations.py`](src/pipelines/silver_expectations.py)). Aqui entram deduplicação por `request_id`, normalização de custos (incluindo desconto de 50% em `cached_tokens`), regras `@dp.expect_all_or_drop` e roteamento explícito dos registros problemáticos para `llm_requests_quarantine` com o motivo (`quarantine_reason`).
-- **Modelagem Analítica (Gold):** Materialized Views em SQL com **Liquid Clustering** ([`src/pipelines/gold_finops_model.sql`](src/pipelines/gold_finops_model.sql)) formando um Star Schema (`dim_models`, `dim_teams`, `dim_date`, `fct_llm_requests`) além do mart agregado `mart_finops_daily`, documentados com `COMMENT` em tabelas e colunas para orientar o Genie.
-- **Analytics Conversacional:** Espaço **AI/BI Genie** (`LLM FinOps & Observability Assistant`) configurado em [`genie/`](genie/) com instruções de roteamento entre `mart_finops_daily` e `fct_llm_requests`, regras de negócio e queries certificadas.
+- **Compute & Orchestration:** Databricks Free Edition (`$0` Serverless) with **Databricks Asset Bundles (DABs)** ([`databricks.yml`](databricks.yml), [`resources/llm_finops.pipeline.yml`](resources/llm_finops.pipeline.yml), and [`resources/llm_finops.job.yml`](resources/llm_finops.job.yml)) and **Serverless SQL Warehouse**.
+- **Governance & Storage:** **Unity Catalog** in the `workspace` catalog, separated by layers (`llm_finops_landing`, `llm_finops_bronze`, `llm_finops_silver`, `llm_finops_gold`) and a Managed Volume at `/Volumes/workspace/llm_finops_landing/raw_files` ([`src/setup/unity_catalog_setup.sql`](src/setup/unity_catalog_setup.sql)).
+- **Incremental Ingestion (Bronze):** **Auto Loader (`cloudFiles`)** in [`src/pipelines/bronze_autoloader.py`](src/pipelines/bronze_autoloader.py) with `cloudFiles.schemaEvolutionMode = addNewColumns`, type inference, and `_rescued_data` so no unexpected payload is silently lost.
+- **Quality & Transformation (Silver):** **Lakeflow Spark Declarative Pipelines** using the modern `from pyspark import pipelines as dp` API ([`src/pipelines/silver_expectations.py`](src/pipelines/silver_expectations.py)). Handles deduplication by `request_id`, cost normalization (including a 50% discount on `cached_tokens`), `@dp.expect_all_or_drop` rules, and explicit routing of problematic records to `llm_requests_quarantine` with a `quarantine_reason`.
+- **Analytical Modeling (Gold):** SQL Materialized Views with **Liquid Clustering** ([`src/pipelines/gold_finops_model.sql`](src/pipelines/gold_finops_model.sql)) forming a Star Schema (`dim_models`, `dim_teams`, `dim_date`, `fct_llm_requests`) plus the aggregated mart `mart_finops_daily`, documented with table and column `COMMENT` metadata to guide Genie.
+- **Conversational Analytics:** **AI/BI Genie** Space (`LLM FinOps & Observability Assistant`) configured in [`genie/`](genie/) with routing instructions between `mart_finops_daily` and `fct_llm_requests`, business rules, and certified SQL queries.
 
 ---
 
-## O Que Aconteceu na Prática: Execução em 3 Batches
+## What Happened in Practice: 3-Batch Execution
 
-Em vez de rodar tudo de uma vez e assumir que funcionou, executei o pipeline incrementalmente em três ondas de dados geradas de forma determinística pelo [`data_generator/generate_batch.py`](data_generator/generate_batch.py):
+Instead of running everything at once and assuming it worked, I executed the pipeline incrementally across three deterministic data waves generated by [`data_generator/generate_batch.py`](data_generator/generate_batch.py):
 
-| Batch | Cenário testado | Entrada no Volume | Bronze (`llm_requests_raw`) | Silver (`llm_requests`) | Quarentena (`llm_requests_quarantine`) | Gold (`fct_llm_requests`) |
+| Batch | Scenario Tested | Volume Input | Bronze (`llm_requests_raw`) | Silver (`llm_requests`) | Quarantine (`llm_requests_quarantine`) | Gold (`fct_llm_requests`) |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| **Batch 1 (Base)** | Carga inicial limpa | `2.000` eventos + `6` modelos + `5` times | `2000` (`1` arquivo) | `2000` | `0` | `2000` (`dim_date = 60`, `mart_finops_daily = 1218`) |
-| **Batch 2 (Qualidade & Idempotência)** | Incremental + retries + dados sujos | `+355` eventos (`300` válidos, `25` retries duplicados, `30` sujos) | `2355` (`2` arquivos) | `2300` (`2300` distintos) | `30` | `2300` |
-| **Batch 3 (Schema Evolution & `_rescued_data`)** | Novas colunas + tipos quebrados | `+310` eventos (`300` com `cached_tokens`/`reasoning_tokens`, `10` malformados) | `2665` (`3` arquivos, `10` em `_rescued_data`) | `2600` | `40` (`30` do B2 + `10` do B3) | `2600` (gasto total **USD 27.63**) |
+| **Batch 1 (Baseline)** | Clean initial load | `2,000` events + `6` models + `5` teams | `2000` (`1` file) | `2000` | `0` | `2000` (`dim_date = 60`, `mart_finops_daily = 1218`) |
+| **Batch 2 (Quality & Idempotency)** | Incremental + retries + dirty rows | `+355` events (`300` valid, `25` duplicate retries, `30` dirty) | `2355` (`2` files) | `2300` (`2300` distinct) | `30` | `2300` |
+| **Batch 3 (Schema Evolution & `_rescued_data`)** | New columns + broken types | `+310` events (`300` with `cached_tokens`/`reasoning_tokens`, `10` malformed) | `2665` (`3` files, `10` in `_rescued_data`) | `2600` | `40` (`30` from B2 + `10` from B3) | `2600` (total spend **USD 27.63**) |
 
-Os detalhes que mais importaram em cada execução:
+Key highlights from each run:
 
-1. **Batch 1 (Base):** Subiu os 2.000 eventos iniciais junto dos catálogos de 6 modelos e 5 times, populando a fato com `2000` linhas, `dim_date` com `60` dias e `mart_finops_daily` com `1218` combinações diárias por time e modelo.
-2. **Batch 2 (Qualidade & Idempotência):** Ao soltar apenas o segundo arquivo JSON no Volume, o Auto Loader leu só o arquivo novo (`source_files = 2`, Bronze foi de `2000` para `2355`). Na Silver, o `dropDuplicates(["request_id"])` barrou os `25` retries duplicados mantendo `2300` registros distintos, enquanto as expectations desviaram exatamente os `30` registros inválidos para `llm_requests_quarantine`:
-   - `10` por `invalid_latency_ms`
-   - `10` por `invalid_input_tokens`
-   - `10` por `invalid_or_unknown_model_id; invalid_output_tokens`
-   - A camada Gold permaneceu íntegra em `2300` linhas.
-3. **Batch 3 (Schema Evolution & `_rescued_data`):** O terceiro arquivo trouxe duas colunas novas (`cached_tokens` e `reasoning_tokens`) e `10` eventos com strings no lugar de números (`"corrupted_value"` em `input_tokens` e `"NaN_error"` em `latency_ms`). O Auto Loader detectou as colunas novas, o Lakeflow disparou a recuperação automática de `SCHEMA_CHANGE` e concluiu com `TERMINATED SUCCESS` **sem nenhuma intervenção manual**. No fim:
-   - Bronze chegou a `2665` linhas (`3` arquivos), com `10` linhas capturadas em `_rescued_data`.
-   - Quarentena somou `40` linhas (`30` do Batch 2 + `10` com motivo `rescued_data_present` no Batch 3).
-   - Silver e Gold fecharam sincronizados em `2600` requisições válidas, sendo `194` linhas com `cached_tokens > 0`, `127` linhas com `reasoning_tokens > 0` e gasto acumulado de **USD 27.63**.
-
----
-
-## AI/BI Genie na Prática
-
-Não basta ter tabela Gold se o time de negócio ou FinOps precisa abrir ticket para escrever SQL. Configurei o **LLM FinOps & Observability Assistant** no AI/BI Genie ([`genie/instructions.md`](genie/instructions.md) e [`genie/genie_space.json`](genie/genie_space.json)) e validei **12/12 queries SQL certificadas** ([`genie/certified_queries.sql`](genie/certified_queries.sql)) diretamente contra `workspace.llm_finops_gold`.
-
-Três perguntas reais que testei ao vivo no Genie e o que ele retornou:
-
-1. **Distribuição de gasto por provedor**
-   - *Pergunta:* `"Quanto gastamos por provedor e qual a participação percentual de cada um?"`
-   - *Resultado real:* **Anthropic** USD 13.18 (`47.69%`), **OpenAI** USD 8.02 (`29.02%`) e **Google** USD 6.44 (`23.29%`).
-
-2. **Latência média e P95 sem armadilha de agregação**
-   - *Pergunta:* `"Qual a latência média e P95 por modelo considerando apenas chamadas bem-sucedidas?"`
-   - *Comportamento verificado:* Em vez de cometer o erro clássico de tirar média do `p95_latency_ms` pré-agregado da `mart_finops_daily`, o Genie seguiu as instruções do espaço, roteou a consulta para `fct_llm_requests`, filtrou `status = 'success'` e aplicou `PERCENTILE_CONT(0.95)` (ex.: **Gemini 2.5 Pro** com P95 de `4,336.3 ms`).
-
-3. **Eficiência real: custo por resposta bem avaliada**
-   - *Pergunta:* `"Qual modelo tem o menor custo por resposta bem avaliada (feedback positivo)?"`
-   - *Resultado real:* **Gemini 2.5 Flash** (tier `fast`) liderou com **USD 0.0034** por feedback positivo (`USD 0.50` de gasto total dividido por `149` avaliações positivas).
+1. **Batch 1 (Baseline):** Loaded the initial 2,000 events along with the 6-model and 5-team catalogs, populating the fact table with `2000` rows, `dim_date` with `60` days, and `mart_finops_daily` with `1218` daily team-by-model combinations.
+2. **Batch 2 (Quality & Idempotency):** Dropping only the second JSON file into the Volume caused Auto Loader to read only the new file (`source_files = 2`, Bronze went from `2000` to `2355`). In Silver, `dropDuplicates(["request_id"])` blocked the `25` duplicate retries while keeping `2300` distinct records, and data quality expectations routed the exact `30` invalid records to `llm_requests_quarantine`:
+   - `10` due to `invalid_latency_ms`
+   - `10` due to `invalid_input_tokens`
+   - `10` due to `invalid_or_unknown_model_id; invalid_output_tokens`
+   - The Gold layer stayed consistent at `2300` rows.
+3. **Batch 3 (Schema Evolution & `_rescued_data`):** The third file introduced two new columns (`cached_tokens` and `reasoning_tokens`) and `10` events with strings in numeric fields (`"corrupted_value"` in `input_tokens` and `"NaN_error"` in `latency_ms`). Auto Loader detected the new columns, Lakeflow triggered an automatic `SCHEMA_CHANGE` recovery, and the job finished with `TERMINATED SUCCESS` **without any manual intervention**. At the end:
+   - Bronze reached `2665` rows (`3` files), with `10` rows captured in `_rescued_data`.
+   - Quarantine reached `40` rows (`30` from Batch 2 + `10` with `rescued_data_present` in Batch 3).
+   - Silver and Gold stayed synchronized at `2600` valid requests, with `194` rows having `cached_tokens > 0`, `127` rows having `reasoning_tokens > 0`, and cumulative spend of **USD 27.63**.
 
 ---
 
-## Por dentro do Genie:
+## AI/BI Genie in Practice
 
-Para ver como o Genie lida com uma pergunta composta (misturando FinOps e qualidade na mesma interação), testei o seguinte prompt direto na interface do **AI/BI Genie**:
+Having a clean Gold layer is not enough if business or FinOps teams still need to open tickets to get SQL written. I configured the **LLM FinOps & Observability Assistant** in AI/BI Genie ([`genie/instructions.md`](genie/instructions.md) and [`genie/genie_space.json`](genie/genie_space.json)) and validated **12/12 certified SQL queries** ([`genie/certified_queries.sql`](genie/certified_queries.sql)) directly against `workspace.llm_finops_gold`.
 
-> *"Qual o custo de LLM por time e por departamento desde o inicio do ano? Como tem sido a taxa de aprovacao?"*
+Three real questions tested live in Genie and what it returned:
 
-A partir dessa única pergunta em linguagem natural, o Genie consultou a camada Gold seguindo as regras configuradas em `genie/instructions.md` (calculando a taxa de aprovação apenas sobre respostas avaliadas e mantendo os custos em USD), gerou gráficos interativos e entregou um resumo executivo com os principais destaques:
+1. **Spend breakdown by provider**
+   - *Question:* `"How much have we spent by provider and what is each provider's percentage share?"`
+   - *Verified result:* **Anthropic** USD 13.18 (`47.69%`), **OpenAI** USD 8.02 (`29.02%`), and **Google** USD 6.44 (`23.29%`).
 
-- **Custo e taxa de aprovação por time:** o time **Data & BI Intelligence** liderou o gasto com **USD 6.10** (`547` requisições), seguido por **Growth & Content** (**USD 5.83**) e **Customer Support AI** (**USD 5.61**), mantendo a taxa de aprovação consistente acima de 70% em todos os times.
+2. **Average and P95 latency without aggregation traps**
+   - *Question:* `"What are the average and P95 latency by model considering only successful calls?"`
+   - *Verified behavior:* Instead of making the classic mistake of averaging pre-aggregated `p95_latency_ms` values from `mart_finops_daily`, Genie followed the space instructions, routed the query to `fct_llm_requests`, filtered `status = 'success'`, and applied `PERCENTILE_CONT(0.95)` (e.g., **Gemini 2.5 Pro** with P95 of `4,336.3 ms`).
 
-![Custo e Taxa de Aprovação por Time no AI/BI Genie](docs/assets/genie_custo_taxa_aprovacao_time.jpg)
-
-- **Visão consolidada por departamento:** **Data Platform** (**USD 6.10**) e **Marketing** (**USD 5.83**) aparecem no topo, com custo médio por requisição muito próximo entre áreas (entre **USD 0.0100** e **USD 0.0112**).
-
-![Custo Total por Departamento no AI/BI Genie](docs/assets/genie_custo_departamento.png)
-
-- **Destaques de aprovação e insights automáticos:** **Fraud & Risk Analytics** (`72.9%`) e **Developer Platform** (`72.46%`) lideraram em qualidade percebida, com variação total de apenas `2.86` pontos percentuais entre o melhor e o pior time.
-
-![Destaques de Aprovação e Insights no AI/BI Genie](docs/assets/genie_destaques_aprovacao_insights.jpg)
+3. **Real efficiency: cost per positively rated answer**
+   - *Question:* `"Which model has the lowest cost per positively rated response (positive feedback)?"`
+   - *Verified result:* **Gemini 2.5 Flash** (`fast` tier) led with **USD 0.0034** per positive feedback (`USD 0.50` total spend divided by `149` positive ratings).
 
 ---
 
-## Estrutura do Repositório
+## Inside Genie
+
+To see how Genie handles a multi-part question (combining FinOps and quality in the same interaction), I tested the following prompt directly in the **AI/BI Genie** UI (screenshots below were captured from a live interactive session in Portuguese):
+
+> *"What is our LLM cost by team and by department since the beginning of the year? How has the approval rate been?"*
+
+From that single natural-language prompt, Genie queried the Gold layer following the rules configured in `genie/instructions.md` (computing approval rate strictly over rated responses and keeping costs in USD), generated interactive charts, and delivered an executive summary with key highlights:
+
+- **Cost and approval rate by team:** **Data & BI Intelligence** led total spend at **USD 6.10** (`547` requests), followed by **Growth & Content** (**USD 5.83**) and **Customer Support AI** (**USD 5.61**), with approval rates staying consistently above 70% across all teams.
+
+![Cost and Approval Rate by Team in AI/BI Genie](docs/assets/genie_custo_taxa_aprovacao_time.jpg)
+
+- **Consolidated view by department:** **Data Platform** (**USD 6.10**) and **Marketing** (**USD 5.83**) ranked at the top, with average cost per request very close across areas (between **USD 0.0100** and **USD 0.0112**).
+
+![Total Cost by Department in AI/BI Genie](docs/assets/genie_custo_departamento.png)
+
+- **Approval highlights and automated insights:** **Fraud & Risk Analytics** (`72.9%`) and **Developer Platform** (`72.46%`) led in perceived quality, with a total spread of only `2.86` percentage points between the highest and lowest teams.
+
+![Approval Highlights and Insights in AI/BI Genie](docs/assets/genie_destaques_aprovacao_insights.jpg)
+
+---
+
+## Repository Structure
 
 ```text
 .
-├── databricks.yml                  # Definição do Databricks Asset Bundle (variáveis e target dev)
-├── pyproject.toml                  # Configuração do projeto Python e pytest
-├── data_generator/                 # Gerador determinístico de lotes (Batch 1, 2 e 3) e regras de custo
-├── docs/                           # Documentação técnica aprofundada (Architecture Decision Records)
-├── genie/                          # Instruções, benchmark questions e SQLs certificados do AI/BI Genie
-├── resources/                      # Manifestos DAB do pipeline Lakeflow e do job agendado
+├── databricks.yml                  # Databricks Asset Bundle definition (variables and dev target)
+├── pyproject.toml                  # Python project and pytest configuration
+├── data_generator/                 # Deterministic batch generator (Batch 1, 2, and 3) and cost rules
+├── docs/                           # Technical documentation (Architecture Decision Records)
+├── genie/                          # AI/BI Genie instructions, benchmark questions, and certified SQLs
+├── resources/                      # DAB manifests for the Lakeflow pipeline and scheduled job
 ├── src/
-│   ├── setup/                      # DDL do Unity Catalog (schemas e Managed Volume)
+│   ├── setup/                      # Unity Catalog DDL (schemas and Managed Volume)
 │   └── pipelines/                  # Bronze (Auto Loader), Silver (SDP/Expectations), Gold (Star Schema SQL)
-└── tests/                          # Testes unitários da lógica FinOps e geração de batches
+└── tests/                          # Unit tests for FinOps logic, batch generation, and Genie benchmarks
 ```
 
 ---
 
-## Documentação Aprofundada
+## In-Depth Documentation
 
-Se quiser entender o racional por trás de cada escolha arquitetural do projeto:
+If you want to understand the rationale behind each architectural choice in this project:
 
-- **[`docs/DECISIONS.md`](docs/DECISIONS.md)**: Architecture Decision Records (ADRs) com o contexto e a decisão técnica de cada camada (Free Edition Serverless, Auto Loader, Lakeflow SDP com quarentena, Star Schema + Liquid Clustering e curadoria do Genie).
+- **[`docs/DECISIONS.md`](docs/DECISIONS.md)**: Architecture Decision Records (ADRs) documenting the context and technical decision for each layer (Free Edition Serverless, Auto Loader, Lakeflow SDP with quarantine, Star Schema + Liquid Clustering, and Genie curation).
 
 ---
 
-## Como Reproduzir
+## How to Reproduce
 
-### Pré-requisitos
+### Prerequisites
 
-- Conta no **Databricks** (testado no **Databricks Free Edition** com Serverless Compute e SQL Warehouse habilitados)
-- **Databricks CLI** autenticada e **Python 3.10+**
+- A **Databricks** account (tested on **Databricks Free Edition** with Serverless Compute and SQL Warehouse enabled)
+- Authenticated **Databricks CLI** and **Python 3.10+**
 
-### Passo a passo
+### Step-by-Step
 
-1. **Autentique o Databricks CLI e ajuste seu Warehouse ID** (se necessário em [`databricks.yml`](databricks.yml)):
+1. **Authenticate the Databricks CLI and adjust your Warehouse ID** (if needed in [`databricks.yml`](databricks.yml)):
 
    ```bash
    databricks configure
    ```
 
-2. **Crie os schemas e o Managed Volume no Unity Catalog:**
-   Execute o script [`src/setup/unity_catalog_setup.sql`](src/setup/unity_catalog_setup.sql) no SQL Editor do Databricks (usando o catálogo `workspace`).
+2. **Create the schemas and Managed Volume in Unity Catalog:**
+   Run [`src/setup/unity_catalog_setup.sql`](src/setup/unity_catalog_setup.sql) in the Databricks SQL Editor (using the `workspace` catalog).
 
-3. **Gere os arquivos locais e envie o Batch 1 para o Volume:**
+3. **Generate local files and upload Batch 1 to the Volume:**
 
    ```bash
    python data_generator/generate_batch.py --batch 1
@@ -154,15 +154,15 @@ Se quiser entender o racional por trás de cada escolha arquitetural do projeto:
    databricks fs cp data_output/llm_requests/llm_requests_batch_01.json dbfs:/Volumes/workspace/llm_finops_landing/raw_files/llm_requests/llm_requests_batch_01.json
    ```
 
-4. **Faça o deploy do bundle e rode o pipeline:**
+4. **Deploy the bundle and run the pipeline:**
 
    ```bash
    databricks bundle deploy
    databricks bundle run llm_finops_pipeline_job
    ```
 
-5. **(Opcional) Simule os Batches 2 e 3 incrementalmente:**
-   Gere e suba um lote por vez (`--batch 2` e depois `--batch 3`), disparando `databricks bundle run llm_finops_pipeline_job` após cada upload para observar a deduplicação, a quarentena e a evolução automática de schema:
+5. **(Optional) Simulate Batches 2 and 3 incrementally:**
+   Generate and upload one batch at a time (`--batch 2` and then `--batch 3`), triggering `databricks bundle run llm_finops_pipeline_job` after each upload to observe deduplication, quarantine routing, and automatic schema evolution:
 
    ```bash
    python data_generator/generate_batch.py --batch 2
@@ -174,11 +174,11 @@ Se quiser entender o racional por trás de cada escolha arquitetural do projeto:
    databricks bundle run llm_finops_pipeline_job
    ```
 
-6. **(Opcional) Rode os testes unitários e o runner de benchmarks do Genie:**
+6. **(Optional) Run the unit tests and the Genie benchmark runner:**
 
    ```bash
    python -m unittest discover -s tests -v
    python genie/run_benchmarks.py --dry-run
-   # Para executar os 12 benchmarks reais contra o SQL Warehouse:
+   # To execute all 12 live benchmarks against the SQL Warehouse:
    python genie/run_benchmarks.py --warehouse-id f11a1cd5d28bb67d --profile DEFAULT
    ```
