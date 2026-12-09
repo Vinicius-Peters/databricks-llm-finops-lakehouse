@@ -4,7 +4,7 @@
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
--- 1. Uso de Orçamento Mensal por Time (Monthly Spend vs Budget by Team)
+-- 1. Monthly Spend vs Budget by Team
 -- -----------------------------------------------------------------------------
 SELECT
     CAST(DATE_TRUNC('MONTH', m.full_date) AS DATE) AS billing_month,
@@ -28,7 +28,7 @@ ORDER BY
 
 
 -- -----------------------------------------------------------------------------
--- 2. Custo por Resposta Bem Avaliada por Modelo (Cost per Positive Feedback)
+-- 2. Cost per Positive Feedback by Model
 -- -----------------------------------------------------------------------------
 SELECT
     m.provider,
@@ -56,7 +56,7 @@ ORDER BY
 
 
 -- -----------------------------------------------------------------------------
--- 3. Latência P95 e P50 por Modelo em Chamadas Bem-Sucedidas (status = 'success')
+-- 3. P95 and P50 Latency by Model on Successful Calls (status = 'success')
 -- -----------------------------------------------------------------------------
 SELECT
     dm.provider,
@@ -86,7 +86,7 @@ ORDER BY
 
 
 -- -----------------------------------------------------------------------------
--- 4. Tendência Semanal de Custo (Weekly Cost Trend)
+-- 4. Weekly Cost Trend
 -- -----------------------------------------------------------------------------
 SELECT
     CAST(DATE_TRUNC('WEEK', m.full_date) AS DATE) AS week_start_date,
@@ -105,7 +105,7 @@ ORDER BY
 
 
 -- -----------------------------------------------------------------------------
--- 5. Taxa de Erro e Timeout por Ambiente e Aplicação
+-- 5. Error and Timeout Rate by Environment and Application
 -- -----------------------------------------------------------------------------
 SELECT
     r.environment,
@@ -126,7 +126,7 @@ ORDER BY
 
 
 -- -----------------------------------------------------------------------------
--- 6. Uso de Prompt Caching e Valor Bruto de Tokens em Cache por Modelo
+-- 6. Prompt Caching Usage and Gross Value of Cached Tokens by Model
 -- -----------------------------------------------------------------------------
 SELECT
     dm.provider,
@@ -154,7 +154,7 @@ ORDER BY
 
 
 -- -----------------------------------------------------------------------------
--- 7. Top 10 Aplicações Mais Caras (Top Expensive Applications)
+-- 7. Top 10 Most Expensive Applications
 -- -----------------------------------------------------------------------------
 SELECT
     r.application_name,
@@ -179,7 +179,7 @@ LIMIT 10;
 
 
 -- -----------------------------------------------------------------------------
--- 8. Participação de Gasto por Provedor (Provider Share of Spend)
+-- 8. Provider Share of Spend
 -- -----------------------------------------------------------------------------
 SELECT
     m.provider,

@@ -1,130 +1,130 @@
 [
   {
     "id": "finops-01",
-    "question_pt": "Qual é o gasto total em dólares e o número total de requisições registradas no período?",
+    "question_pt": "What is the total spend in USD and total number of requests recorded in the period?",
     "category": "simple",
     "expected_sql": "SELECT ROUND(SUM(m.total_cost_usd), 2) AS total_cost_usd, SUM(m.total_requests) AS total_requests FROM workspace.llm_finops_gold.mart_finops_daily AS m",
     "key_assertions": [
-      "Usa workspace.llm_finops_gold.mart_finops_daily (ou fct_llm_requests)",
-      "Retorna total_cost_usd em USD arredondado e total_requests somando todas as requisições"
+      "Uses workspace.llm_finops_gold.mart_finops_daily (or fct_llm_requests)",
+      "Returns rounded total_cost_usd in USD and total_requests summing all requests"
     ]
   },
   {
     "id": "finops-02",
-    "question_pt": "Quanto gastamos por provedor (provider) e qual é a participação percentual de cada um no custo total?",
+    "question_pt": "How much have we spent by provider and what is each provider's percentage share of total cost?",
     "category": "simple",
     "expected_sql": "SELECT m.provider, SUM(m.total_requests) AS total_requests, ROUND(SUM(m.total_cost_usd), 2) AS total_cost_usd, ROUND(SUM(m.total_cost_usd) * 100.0 / NULLIF(SUM(SUM(m.total_cost_usd)) OVER (), 0), 2) AS spend_share_pct FROM workspace.llm_finops_gold.mart_finops_daily AS m GROUP BY m.provider ORDER BY total_cost_usd DESC",
     "key_assertions": [
-      "Agrupa por provider",
-      "Calcula participação percentual sobre o gasto total usando função de janela ou CTE",
-      "Ordena de forma decrescente por custo total"
+      "Groups by provider",
+      "Computes percentage share of total spend using a window function or CTE",
+      "Orders descending by total cost"
     ]
   },
   {
     "id": "finops-03",
-    "question_pt": "Quais são os times cadastrados, seus departamentos, orçamentos mensais em USD e e-mails dos responsáveis?",
+    "question_pt": "What are the registered teams, their departments, monthly budgets in USD, and owner emails?",
     "category": "simple",
     "expected_sql": "SELECT dt.team_name, dt.department, ROUND(dt.monthly_budget_usd, 2) AS monthly_budget_usd, dt.owner_email FROM workspace.llm_finops_gold.dim_teams AS dt ORDER BY dt.monthly_budget_usd DESC",
     "key_assertions": [
-      "Consulta workspace.llm_finops_gold.dim_teams",
-      "Seleciona team_name, department, monthly_budget_usd e owner_email sem agregação indevida"
+      "Queries workspace.llm_finops_gold.dim_teams",
+      "Selects team_name, department, monthly_budget_usd, and owner_email without improper aggregation"
     ]
   },
   {
     "id": "finops-04",
-    "question_pt": "Quantas requisições terminaram com status error e quantas terminaram com status timeout?",
+    "question_pt": "How many requests ended with status error and how many ended with status timeout?",
     "category": "simple",
     "expected_sql": "SELECT r.status, COUNT(*) AS request_count FROM workspace.llm_finops_gold.fct_llm_requests AS r WHERE r.status IN ('error', 'timeout') GROUP BY r.status ORDER BY request_count DESC",
     "key_assertions": [
-      "Usa workspace.llm_finops_gold.fct_llm_requests (necessária para distinguir error de timeout)",
-      "Filtra status IN ('error', 'timeout') e agrupa por status"
+      "Uses workspace.llm_finops_gold.fct_llm_requests (required to distinguish error from timeout)",
+      "Filters status IN ('error', 'timeout') and groups by status"
     ]
   },
   {
     "id": "finops-05",
-    "question_pt": "Qual foi o percentual de uso do orçamento mensal de cada time no último mês disponível?",
+    "question_pt": "What was the monthly budget utilization percentage for each team in the latest available month?",
     "category": "medium",
     "expected_sql": "WITH latest_month AS (SELECT MAX(DATE_TRUNC('MONTH', m.full_date)) AS target_month FROM workspace.llm_finops_gold.mart_finops_daily AS m) SELECT CAST(DATE_TRUNC('MONTH', m.full_date) AS DATE) AS billing_month, m.team_name, m.department, ROUND(MAX(m.monthly_budget_usd), 2) AS monthly_budget_usd, ROUND(SUM(m.total_cost_usd), 2) AS monthly_spend_usd, ROUND(SUM(m.total_cost_usd) * 100.0 / NULLIF(MAX(m.monthly_budget_usd), 0), 2) AS budget_utilization_pct FROM workspace.llm_finops_gold.mart_finops_daily AS m CROSS JOIN latest_month AS lm WHERE DATE_TRUNC('MONTH', m.full_date) = lm.target_month GROUP BY CAST(DATE_TRUNC('MONTH', m.full_date) AS DATE), m.team_name, m.department ORDER BY budget_utilization_pct DESC",
     "key_assertions": [
-      "Filtra apenas o último mês disponível",
-      "Não soma monthly_budget_usd entre linhas diárias/modelos (usa MAX ou join com dim_teams)",
-      "Calcula (gasto mensal / monthly_budget_usd) * 100"
+      "Filters only the latest available month",
+      "Does not sum monthly_budget_usd across daily/model rows (uses MAX or joins dim_teams)",
+      "Computes (monthly spend / monthly_budget_usd) * 100"
     ]
   },
   {
     "id": "finops-06",
-    "question_pt": "Quais são as 5 aplicações mais caras no ambiente de produção (prod)?",
+    "question_pt": "What are the top 5 most expensive applications in the production (prod) environment?",
     "category": "medium",
     "expected_sql": "SELECT r.application_name, dt.team_name, COUNT(*) AS total_requests, ROUND(SUM(r.cost_usd), 2) AS total_cost_usd, ROUND(AVG(r.cost_usd), 4) AS avg_cost_usd FROM workspace.llm_finops_gold.fct_llm_requests AS r INNER JOIN workspace.llm_finops_gold.dim_teams AS dt ON r.team_id = dt.team_id WHERE r.environment = 'prod' GROUP BY r.application_name, dt.team_name ORDER BY total_cost_usd DESC LIMIT 5",
     "key_assertions": [
-      "Usa fct_llm_requests porque application_name e environment só existem na fato",
-      "Filtra environment = 'prod'",
-      "Ordena por custo total decrescente com LIMIT 5"
+      "Uses fct_llm_requests because application_name and environment only exist in the fact table",
+      "Filters environment = 'prod'",
+      "Orders descending by total cost with LIMIT 5"
     ]
   },
   {
     "id": "finops-07",
-    "question_pt": "Qual é a taxa de feedback positivo (%) por modelo, desconsiderando requisições sem avaliação?",
+    "question_pt": "What is the positive feedback rate (%) by model, excluding unrated requests?",
     "category": "medium",
     "expected_sql": "SELECT m.provider, m.model_name, SUM(m.positive_feedback_count) AS positive_feedback_count, SUM(m.negative_feedback_count) AS negative_feedback_count, ROUND(SUM(m.positive_feedback_count) * 100.0 / NULLIF(SUM(m.positive_feedback_count + m.negative_feedback_count), 0), 2) AS positive_feedback_rate_pct FROM workspace.llm_finops_gold.mart_finops_daily AS m GROUP BY m.provider, m.model_name ORDER BY positive_feedback_rate_pct DESC",
     "key_assertions": [
-      "Usa denominador positive + negative (ignorando feedbacks nulos)",
-      "Protege divisão por zero com NULLIF"
+      "Uses positive + negative denominator (ignoring null feedback)",
+      "Guards against division by zero with NULLIF"
     ]
   },
   {
     "id": "finops-08",
-    "question_pt": "Qual é a latência média e P95 (em milissegundos) por modelo considerando apenas chamadas bem-sucedidas?",
+    "question_pt": "What are the average and P95 latency (in milliseconds) by model considering only successful calls?",
     "category": "medium",
     "expected_sql": "SELECT dm.provider, dm.model_name, COUNT(*) AS success_requests, ROUND(AVG(r.latency_ms), 2) AS avg_latency_ms, ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY r.latency_ms), 2) AS p95_latency_ms FROM workspace.llm_finops_gold.fct_llm_requests AS r INNER JOIN workspace.llm_finops_gold.dim_models AS dm ON r.model_id = dm.model_id WHERE r.status = 'success' GROUP BY dm.provider, dm.model_name ORDER BY p95_latency_ms DESC",
     "key_assertions": [
-      "Usa fct_llm_requests com join em dim_models para percentil exato",
-      "Filtra obrigatoriamente WHERE r.status = 'success'",
-      "Não faz média de p95_latency_ms da mart_finops_daily"
+      "Uses fct_llm_requests joined with dim_models for exact percentile calculation",
+      "Filters WHERE r.status = 'success'",
+      "Does not average p95_latency_ms from mart_finops_daily"
     ]
   },
   {
     "id": "finops-09",
-    "question_pt": "Qual é o custo por resposta bem avaliada (feedback positivo) para cada modelo e tier, ordenado do mais eficiente para o mais caro?",
+    "question_pt": "What is the cost per positively rated response (positive feedback) for each model and tier, ordered from most efficient to most expensive?",
     "category": "complex",
     "expected_sql": "SELECT m.provider, m.model_name, m.tier, ROUND(SUM(m.total_cost_usd), 2) AS total_cost_usd, SUM(m.positive_feedback_count) AS positive_feedback_count, ROUND(SUM(m.total_cost_usd) / NULLIF(SUM(m.positive_feedback_count), 0), 4) AS cost_per_positive_feedback_usd FROM workspace.llm_finops_gold.mart_finops_daily AS m GROUP BY m.provider, m.model_name, m.tier ORDER BY cost_per_positive_feedback_usd ASC NULLS LAST",
     "key_assertions": [
-      "Calcula SUM(total_cost_usd) / NULLIF(SUM(positive_feedback_count), 0)",
-      "Agrupa por modelo e tier",
-      "Ordena do menor custo por feedback positivo para o maior"
+      "Computes SUM(total_cost_usd) / NULLIF(SUM(positive_feedback_count), 0)",
+      "Groups by model and tier",
+      "Orders from lowest cost per positive feedback to highest"
     ]
   },
   {
     "id": "finops-10",
-    "question_pt": "Mostre a tendência semanal de custo em USD e a variação percentual semana contra semana (WoW).",
+    "question_pt": "Show the weekly cost trend in USD and the week-over-week (WoW) percentage change.",
     "category": "complex",
     "expected_sql": "WITH weekly AS (SELECT CAST(DATE_TRUNC('WEEK', m.full_date) AS DATE) AS week_start_date, SUM(m.total_requests) AS total_requests, ROUND(SUM(m.total_cost_usd), 2) AS total_cost_usd FROM workspace.llm_finops_gold.mart_finops_daily AS m GROUP BY CAST(DATE_TRUNC('WEEK', m.full_date) AS DATE)) SELECT w.week_start_date, w.total_requests, w.total_cost_usd, LAG(w.total_cost_usd) OVER (ORDER BY w.week_start_date) AS prev_week_cost_usd, ROUND((w.total_cost_usd - LAG(w.total_cost_usd) OVER (ORDER BY w.week_start_date)) * 100.0 / NULLIF(LAG(w.total_cost_usd) OVER (ORDER BY w.week_start_date), 0), 2) AS wow_cost_change_pct FROM weekly AS w ORDER BY w.week_start_date ASC",
     "key_assertions": [
-      "Agrupa por semana usando DATE_TRUNC('WEEK', full_date)",
-      "Usa função de janela LAG() para calcular variação percentual semana a semana",
-      "Protege divisão por zero com NULLIF"
+      "Groups by week using DATE_TRUNC('WEEK', full_date)",
+      "Uses LAG() window function to compute week-over-week percentage change",
+      "Guards against division by zero with NULLIF"
     ]
   },
   {
     "id": "finops-11",
-    "question_pt": "Compare o custo total, volume de requisições e taxa de erro entre dias úteis e finais de semana por departamento.",
+    "question_pt": "Compare total cost, request volume, and error rate between weekdays and weekends by department.",
     "category": "complex",
     "expected_sql": "SELECT dt.department, dd.is_weekend, COUNT(*) AS total_requests, ROUND(SUM(r.cost_usd), 2) AS total_cost_usd, ROUND(COUNT_IF(r.status != 'success') * 100.0 / NULLIF(COUNT(*), 0), 2) AS error_rate_pct FROM workspace.llm_finops_gold.fct_llm_requests AS r INNER JOIN workspace.llm_finops_gold.dim_date AS dd ON r.date_key = dd.date_key INNER JOIN workspace.llm_finops_gold.dim_teams AS dt ON r.team_id = dt.team_id GROUP BY dt.department, dd.is_weekend ORDER BY dt.department ASC, dd.is_weekend ASC",
     "key_assertions": [
-      "Faz join entre fct_llm_requests, dim_date (via date_key) e dim_teams (via team_id)",
-      "Agrupa por department e is_weekend",
-      "Calcula taxa de erro considerando status != 'success'"
+      "Joins fct_llm_requests, dim_date (via date_key), and dim_teams (via team_id)",
+      "Groups by department and is_weekend",
+      "Computes error rate considering status != 'success'"
     ]
   },
   {
     "id": "finops-12",
-    "question_pt": "Para cada modelo, qual é a taxa de uso de cache (cached_tokens sobre input_tokens), a proporção de reasoning_tokens sobre output_tokens e a taxa de não-sucesso (error + timeout)?",
+    "question_pt": "For each model, what is the cache hit rate (cached_tokens over input_tokens), the share of reasoning_tokens over output_tokens, and the non-success rate (error + timeout)?",
     "category": "complex",
     "expected_sql": "SELECT dm.provider, dm.model_name, dm.tier, COUNT(*) AS total_requests, ROUND(SUM(r.cached_tokens) * 100.0 / NULLIF(SUM(r.input_tokens), 0), 2) AS cache_hit_rate_pct, ROUND(SUM(r.reasoning_tokens) * 100.0 / NULLIF(SUM(r.output_tokens), 0), 2) AS reasoning_token_share_pct, ROUND(COUNT_IF(r.status != 'success') * 100.0 / NULLIF(COUNT(*), 0), 2) AS non_success_rate_pct FROM workspace.llm_finops_gold.fct_llm_requests AS r INNER JOIN workspace.llm_finops_gold.dim_models AS dm ON r.model_id = dm.model_id GROUP BY dm.provider, dm.model_name, dm.tier ORDER BY total_requests DESC",
     "key_assertions": [
-      "Usa fct_llm_requests (necessária para input_tokens e output_tokens separados)",
-      "Calcula cached_tokens / input_tokens e reasoning_tokens / output_tokens",
-      "Calcula taxa de não-sucesso incluindo error e timeout (status != 'success')"
+      "Uses fct_llm_requests (required for separate input_tokens and output_tokens)",
+      "Computes cached_tokens / input_tokens and reasoning_tokens / output_tokens",
+      "Computes non-success rate including error and timeout (status != 'success')"
     ]
   }
 ]
